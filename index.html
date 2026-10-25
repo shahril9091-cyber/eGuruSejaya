@@ -373,8 +373,16 @@ footer{border-top:1px solid var(--line);background:#fff;color:var(--muted);font-
         <button class="btn js-pdf-toggle" type="button" aria-haspopup="true" aria-expanded="false"><svg class="i"><use href="#i-download"/></svg>Muat Turun PDF<svg class="i chev"><use href="#i-chevron"/></svg></button>
         <div class="pdf-menu-list" role="menu" hidden>
           <button type="button" class="pdf-menu-item" role="menuitem" data-scope="guru">Guru Sahaja</button>
-          <button type="button" class="pdf-menu-item" role="menuitem" data-scope="kakitangan">Kakitangan Sahaja</button>
+          <button type="button" class="pdf-menu-item" role="menuitem" data-scope="kakitangan">AKP Sahaja</button>
           <button type="button" class="pdf-menu-item" role="menuitem" data-scope="semua">Kedua-Dua Sekali</button>
+        </div>
+      </div>
+<div class="pdf-menu">
+        <button class="btn js-pdf-toggle" type="button" aria-haspopup="true" aria-expanded="false"><svg class="i"><use href="#i-download"/></svg>Muat Turun CSV<svg class="i chev"><use href="#i-chevron"/></svg></button>
+        <div class="pdf-menu-list" role="menu" hidden>
+          <button type="button" class="pdf-menu-item" role="menuitem" data-format="csv" data-scope="guru">Guru Sahaja</button>
+          <button type="button" class="pdf-menu-item" role="menuitem" data-format="csv" data-scope="kakitangan">AKP Sahaja</button>
+          <button type="button" class="pdf-menu-item" role="menuitem" data-format="csv" data-scope="semua">Kedua-Dua Sekali</button>
         </div>
       </div>
     </div>
@@ -407,8 +415,16 @@ footer{border-top:1px solid var(--line);background:#fff;color:var(--muted);font-
           <button class="btn js-pdf-toggle" type="button" aria-haspopup="true" aria-expanded="false"><svg class="i"><use href="#i-download"/></svg>Muat Turun PDF<svg class="i chev"><use href="#i-chevron"/></svg></button>
           <div class="pdf-menu-list" role="menu" hidden>
             <button type="button" class="pdf-menu-item" role="menuitem" data-scope="guru">Guru Sahaja</button>
-            <button type="button" class="pdf-menu-item" role="menuitem" data-scope="kakitangan">Kakitangan Sahaja</button>
+            <button type="button" class="pdf-menu-item" role="menuitem" data-scope="kakitangan">AKP Sahaja</button>
             <button type="button" class="pdf-menu-item" role="menuitem" data-scope="semua">Kedua-Dua Sekali</button>
+          </div>
+        </div>
+<div class="pdf-menu">
+          <button class="btn js-pdf-toggle" type="button" aria-haspopup="true" aria-expanded="false"><svg class="i"><use href="#i-download"/></svg>Muat Turun CSV<svg class="i chev"><use href="#i-chevron"/></svg></button>
+          <div class="pdf-menu-list" role="menu" hidden>
+            <button type="button" class="pdf-menu-item" role="menuitem" data-format="csv" data-scope="guru">Guru Sahaja</button>
+            <button type="button" class="pdf-menu-item" role="menuitem" data-format="csv" data-scope="kakitangan">AKP Sahaja</button>
+            <button type="button" class="pdf-menu-item" role="menuitem" data-format="csv" data-scope="semua">Kedua-Dua Sekali</button>
           </div>
         </div>
         <button class="btn primary" id="btnAdd" type="button"><svg class="i"><use href="#i-plus"/></svg>Tambah Guru</button>
@@ -1081,11 +1097,11 @@ function buildPdf(list, logo, jsPDF, title) {
     groups.push({ barIndex, lastIndex: rows.length - 1 });
   };
   addSection('NAMA GURU', guruGroup);
-  addSection('NAMA KAKITANGAN', kakitanganGroup);
+  addSection('NAMA AKP', kakitanganGroup);
 
   const parts = [];
   if (guruGroup.length) parts.push(`Guru ${guruGroup.length}`);
-  if (kakitanganGroup.length) parts.push(`Kakitangan ${kakitanganGroup.length}`);
+  if (kakitanganGroup.length) parts.push(`AKP ${kakitanganGroup.length}`);
   bar(`JUMLAH KESELURUHAN: ${list.length} orang  (${parts.join(', ')})`, YELLOW, INK, 9.5);
 
   // Kekalkan susun atur padat guru dalam eksport berasingan dan gabungan.
@@ -1096,7 +1112,7 @@ function buildPdf(list, logo, jsPDF, title) {
   const tableOpts = hooks => ({
     startY: 56,
     margin: { top: 40, left: M, right: M, bottom: 20 },
-    head: [['Bil.', 'Nama', 'No. K/P', 'No. Telefon', 'Gred']],
+    head: [['BIL', 'NAMA GURU / AKP', 'K/P UTAMA', 'NO. TELEFON', 'GRED']],
     body: rows.map(r => r.cells),
     theme: 'grid',
     styles: { font: 'helvetica', fontSize: tableFontSize, cellPadding: tablePadding, textColor: INK, lineColor: [222, 212, 196], lineWidth: 0.2, valign: 'middle' },
@@ -1149,8 +1165,8 @@ function buildPdf(list, logo, jsPDF, title) {
 
 const PDF_SCOPES = {
   guru: { title: 'SENARAI GURU', file: 'Senarai_Guru', test: p => p.kategori !== 'Kakitangan' },
-  kakitangan: { title: 'SENARAI KAKITANGAN', file: 'Senarai_Kakitangan', test: p => p.kategori === 'Kakitangan' },
-  semua: { title: 'SENARAI GURU DAN KAKITANGAN', file: 'Senarai_Guru_dan_Kakitangan', test: () => true },
+  kakitangan: { title: 'SENARAI AKP', file: 'Senarai_AKP', test: p => p.kategori === 'Kakitangan' },
+  semua: { title: 'SENARAI GURU DAN AKP', file: 'Senarai_Guru_dan_AKP', test: () => true },
 };
 async function runPdf(scope, btn) {
   const info = PDF_SCOPES[scope];
@@ -1170,6 +1186,43 @@ async function runPdf(scope, btn) {
   }
   finally { btn.disabled = false; btn.innerHTML = label; }
 }
+
+/* CSV mengikut lima lajur fail Excel rujukan. */
+function buildCsv(list, title) {
+  const teachers = list.filter(p => p.kategori !== 'Kakitangan');
+  const groups = [
+    ['NAMA GURU', [...teachers.slice(0, 4), ...teachers.slice(4).sort((a, b) => a.nama.localeCompare(b.nama, 'ms', { sensitivity: 'base' }))]],
+    ['NAMA AKP', list.filter(p => p.kategori === 'Kakitangan')],
+  ];
+  const rows = [[title + ' SK SERI JAYA', '', '', '', ''], ['', '', '', '', '']];
+  groups.forEach(([label, group]) => {
+    if (!group.length) return;
+    rows.push(['BIL', label, 'K/P UTAMA', 'NO. TELEFON', 'GRED']);
+    group.forEach((p, i) => rows.push([i + 1, p.nama, normalizeIC(p.noKp), p.telefon || '', p.gred || '']));
+    rows.push(['', '', '', '', '']);
+  });
+  const cell = value => {
+    let text = String(value ?? '');
+    // Elak nilai teks dianggap formula apabila dibuka dalam spreadsheet.
+    if (/^[=+@\-\t\r\n]/.test(text)) text = "'" + text;
+    return '"' + text.replaceAll('"', '""') + '"';
+  };
+  return '\uFEFF' + rows.map(row => row.map(cell).join(',')).join('\r\n');
+}
+function runCsv(scope) {
+  const info = PDF_SCOPES[scope];
+  const list = people.filter(info.test);
+  if (!list.length) return toast('Tiada data untuk dijadikan CSV.', 'err');
+  const blob = new Blob([buildCsv(list, info.title)], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  const d = new Date(), pad = n => String(n).padStart(2, '0');
+  a.href = url;
+  a.download = info.file + '_SK_Seri_Jaya_' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '.csv';
+  a.style.display = 'none'; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  toast('CSV sedang dimuat turun.', 'ok');
+}
+
 document.querySelectorAll('.pdf-menu').forEach(menu => {
   const toggle = menu.querySelector('.js-pdf-toggle'), list = menu.querySelector('.pdf-menu-list');
   toggle.addEventListener('click', e => {
@@ -1183,7 +1236,8 @@ document.querySelectorAll('.pdf-menu').forEach(menu => {
   list.addEventListener('click', e => {
     const item = e.target.closest('.pdf-menu-item'); if (!item) return;
     list.hidden = true; toggle.setAttribute('aria-expanded', 'false');
-    runPdf(item.dataset.scope, toggle);
+    if (item.dataset.format === 'csv') runCsv(item.dataset.scope);
+    else runPdf(item.dataset.scope, toggle);
   });
 });
 document.addEventListener('click', () => {
