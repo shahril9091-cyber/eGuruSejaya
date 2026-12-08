@@ -168,6 +168,21 @@ main{flex:1;padding-bottom:40px}
 .auth-btn:hover{border-color:var(--maroon)}
 .auth-btn.in{background:#f3dcdc;border-color:#e6c4c4}
 .p-note{margin:14px 0 0;font-size:13px;color:var(--muted)}
+#reqBox{margin-bottom:10px;text-align:left}
+#reqBox input{width:100%;padding:11px 14px;border:1px solid #d6cbbd;border-radius:10px;font:inherit;background:#fff;margin-bottom:8px}
+.req-status{margin:0 0 12px;font-size:13.5px;color:var(--maroon);text-align:center}
+.akses{background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);margin-top:14px;padding:16px 18px}
+.akses h3{margin:0 0 4px;font-size:16px}
+.akses p.sub{margin:0 0 10px;color:var(--muted);font-size:13px}
+.akses table{width:100%;border-collapse:collapse;font-size:13.5px}
+.akses td,.akses th{padding:8px 6px;border-top:1px solid var(--line);text-align:left;vertical-align:middle}
+.akses th{color:var(--muted);font-weight:600;border-top:0}
+.akses .acts{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.akses details{margin-top:12px}
+.akses summary{cursor:pointer;font-weight:700;color:var(--maroon)}
+.akses .tag{display:inline-block;font-size:11px;padding:1px 8px;border-radius:999px;background:#eee6da;color:#6b5a4a;margin-left:6px}
+.akses .add{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.akses .add input{flex:1;min-width:200px;border:1px solid #d6cbbd;border-radius:10px;padding:8px 12px;font:inherit}
 .shake{animation:shake .35s}
 @keyframes shake{25%{transform:translateX(-7px)}75%{transform:translateX(7px)}}
 
@@ -439,7 +454,15 @@ footer{border-top:1px solid var(--line);background:#fff;color:var(--muted);font-
       <p id="gateText">Log masuk dengan akaun Google admin untuk mengurus maklumat guru.</p>
       <div class="msg" id="pwMsg" role="alert"></div>
       <button class="btn primary" type="button" id="gateLogin">Log masuk dengan Google</button>
-      <button class="btn" type="button" id="gateLogout" hidden>Log keluar</button>
+      <div id="reqBox" hidden>
+        <p class="req-status" id="reqStatus"></p>
+        <div id="reqForm">
+          <input id="reqNama" maxlength="120" placeholder="Nama penuh" aria-label="Nama penuh">
+          <input id="reqJawatan" maxlength="120" placeholder="Jawatan (cth: Guru, Kerani)" aria-label="Jawatan">
+          <button class="btn primary" type="button" id="reqSend">Mohon akses</button>
+        </div>
+      </div>
+      <button class="btn" type="button" id="gateLogout" hidden>Log keluar / guna akaun lain</button>
     </div>
 
     <div id="adminPanel" hidden>
@@ -469,6 +492,7 @@ footer{border-top:1px solid var(--line);background:#fff;color:var(--muted);font-
         <button class="btn primary" id="btnAdd" type="button"><svg class="i"><use href="#i-plus"/></svg>Tambah Guru</button>
         <button class="btn" id="btnLock" type="button"><svg class="i"><use href="#i-lock"/></svg>Log keluar</button>
       </div>
+      <div id="aksesBox"></div>
       <div id="adminList"></div>
     </div>
   </section>
@@ -653,9 +677,10 @@ document.addEventListener('keydown', e => {
 let people = [], loaded = false, loadError = null;
 let pubData = {}, privData = {};   // guru (awam) dan guru_sulit (No. KP, telefon, e-mel; hanya untuk guru yang log masuk)
 let filter = 'Semua', q = '', qa = '';
-let db, ref, onValue, push, update, get;   // diisi selepas Firebase dimuatkan
+let db, ref, onValue, push, update, get, set;   // diisi selepas Firebase dimuatkan
 let auth = null, authApi = null, user = null, isUser = false, isAdmin = false, offPriv = null;
-let loginPending = false;   // toast hanya selepas pengguna sendiri klik log masuk, bukan setiap kali halaman dibuka
+let loginPending = false;
+let aksesData = {}, offAkses = null, myReq = null;   // senarai akses (admin) & permohonan sendiri (bukan ahli)   // toast hanya selepas pengguna sendiri klik log masuk, bukan setiap kali halaman dibuka
 const emailKey = e => String(e || '').trim().toLowerCase().replaceAll('.', ',');
 let saving = false;
 const collapsed = new Set();   // kunci kumpulan yang dilipat
@@ -761,7 +786,7 @@ function renderAdmin() {
       </div></td></tr>`).join('')}</tbody></table></div>`;
 }
 
-const renderAll = () => { renderChips(); renderInfo(); renderAdmin(); };
+const renderAll = () => { renderChips(); renderInfo(); renderAdmin(); renderAkses(); };
 
 $('#chips').addEventListener('click', e => {
   const b = e.target.closest('.chip'); if (!b) return;
@@ -833,8 +858,16 @@ function syncAdminUI() {
   $('#gateText').textContent = !user
     ? 'Log masuk dengan akaun Google admin untuk mengurus maklumat guru.'
     : `Akaun ${user.email} tiada akses admin.`;
-  $('#pwMsg').textContent = user && !isUser ? 'E-mel ini tiada dalam senarai guru SK Seri Jaya. Hubungi admin.' : '';
-  renderAdmin();
+  $('#pwMsg').textContent = user && !isUser ? 'E-mel ini belum ada dalam senarai akses SK Seri Jaya.' : '';
+  const needReq = !!user && !isUser;
+  $('#reqBox').hidden = !needReq;
+  if (needReq) {
+    $('#gateText').textContent = `Log masuk sebagai ${user.email}.`;
+    $('#reqStatus').textContent = myReq ? 'Permohonan anda sedang menunggu kelulusan admin. Muat semula halaman selepas diluluskan.' : 'Isi nama dan jawatan, kemudian tekan Mohon akses. Admin akan meluluskan permohonan anda.';
+    $('#reqForm').hidden = !!myReq;
+    if (!$('#reqNama').value) $('#reqNama').value = user.displayName || '';
+  }
+  renderAdmin(); renderAkses();
 }
 document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
@@ -863,6 +896,70 @@ $('#authBtn').addEventListener('click', () => user ? logout() : login());
 $('#gateLogin').addEventListener('click', login);
 $('#gateLogout').addEventListener('click', logout);
 $('#btnLock').addEventListener('click', () => { logout(); showTab('info'); });
+
+/* ---- Mohon akses (pengguna baharu: guru baharu, kerani, dll.) ---- */
+$('#reqSend').addEventListener('click', async () => {
+  if (!user) return login();
+  const nama = $('#reqNama').value.trim(), jawatan = $('#reqJawatan').value.trim();
+  if (!nama) return toast('Sila isi nama penuh.', 'err');
+  const btn = $('#reqSend'); btn.disabled = true;
+  try {
+    const data = { emel: user.email, nama, jawatan, masa: Date.now() };
+    await withTimeout(set(ref(db, 'akses/permohonan/' + emailKey(user.email)), data));
+    myReq = data; syncAdminUI(); toast('Permohonan dihantar kepada admin.', 'ok');
+  } catch (err) { toast(errMsg(err), 'err'); }
+  finally { btn.disabled = false; }
+});
+
+/* ---- Urus akses (admin sahaja) ---- */
+const keyToEmail = k => String(k).replaceAll(',', '.');
+function fmtMasa(t) { const d = new Date(t); return isNaN(d) ? '' : `${d.getDate()} ${BULAN[d.getMonth()]} ${d.getFullYear()}`; }
+function renderAkses() {
+  const box = $('#aksesBox');
+  if (!isAdmin) { box.innerHTML = ''; return; }
+  const req = Object.entries(aksesData.permohonan || {}).filter(([, r]) => r && r.emel).sort((a, b) => (a[1].masa || 0) - (b[1].masa || 0));
+  const guruEmel = new Map(Object.entries(privData).filter(([, s]) => s?.emel).map(([id, s]) => [emailKey(s.emel), pubData[id]?.nama || '']));
+  const users = Object.keys(aksesData.pengguna || {}).filter(k => aksesData.pengguna[k] === true).sort();
+  const admins = Object.keys(aksesData.admin || {}).filter(k => aksesData.admin[k] === true).map(keyToEmail);
+  box.innerHTML = `<section class="akses">
+    <h3>Permohonan akses ${req.length ? `(${req.length})` : ''}</h3>
+    <p class="sub">Guru baharu, kerani atau staf lain yang log masuk tetapi belum ada dalam senarai. Luluskan hanya staf SK Seri Jaya.</p>
+    ${req.length ? `<table><thead><tr><th>Nama</th><th>E-mel</th><th>Tarikh</th><th></th></tr></thead><tbody>${req.map(([k, r]) => `<tr>
+      <td>${esc(r.nama)}<br><small>${esc(r.jawatan || '')}</small></td><td>${esc(r.emel)}</td><td>${esc(fmtMasa(r.masa))}</td>
+      <td><div class="acts"><button class="btn sm primary" data-ak="lulus" data-k="${esc(k)}">Lulus</button><button class="btn sm danger" data-ak="tolak" data-k="${esc(k)}">Tolak</button></div></td></tr>`).join('')}</tbody></table>`
+      : '<p class="sub" style="margin:0">Tiada permohonan baharu.</p>'}
+    <details>
+      <summary>Senarai akses (${users.length} e-mel)</summary>
+      <p class="sub" style="margin-top:8px">E-mel guru dalam rekod dikemas kini secara automatik semasa Simpan. Admin: ${admins.map(esc).join(', ')}.</p>
+      <div class="add"><input id="aksesBaru" type="email" placeholder="Tambah e-mel (cth: kerani@gmail.com)"><button class="btn sm primary" data-ak="tambah">Tambah</button></div>
+      <table><tbody>${users.map(k => { const nm = guruEmel.get(k); return `<tr><td>${esc(keyToEmail(k))}${nm ? `<span class="tag">${esc(nm)}</span>` : '<span class="tag">bukan rekod guru</span>'}</td>
+        <td><div class="acts"><button class="btn sm danger" data-ak="buang" data-k="${esc(k)}">Buang</button></div></td></tr>`; }).join('')}</tbody></table>
+    </details></section>`;
+}
+$('#aksesBox').addEventListener('click', async e => {
+  const b = e.target.closest('[data-ak]'); if (!b || !isAdmin) return;
+  const act = b.dataset.ak, k = b.dataset.k;
+  let paths = null, msg = '';
+  if (act === 'lulus') { paths = { ['akses/pengguna/' + k]: true, ['akses/permohonan/' + k]: null }; msg = 'Akses diluluskan.'; }
+  else if (act === 'tolak') { paths = { ['akses/permohonan/' + k]: null }; msg = 'Permohonan ditolak.'; }
+  else if (act === 'buang') {
+    if (!confirmBuang(keyToEmail(k))) return;
+    paths = { ['akses/pengguna/' + k]: null }; msg = 'Akses dibuang.';
+  } else if (act === 'tambah') {
+    const em = $('#aksesBaru').value.trim();
+    if (!validEmail(em)) return toast('Format e-mel tidak sah.', 'err');
+    paths = { ['akses/pengguna/' + emailKey(em)]: true }; msg = 'E-mel ditambah ke senarai akses.';
+  }
+  b.disabled = true;
+  try { await withTimeout(update(ref(db), paths)); toast(msg, 'ok'); }
+  catch (err) { toast(errMsg(err), 'err'); b.disabled = false; }
+});
+let buangPending = '';
+function confirmBuang(em) {   // klik dua kali untuk sahkan (elak dialog pelayar)
+  if (buangPending === em) { buangPending = ''; return true; }
+  buangPending = em; toast(`Klik Buang sekali lagi untuk membuang akses ${em}.`); setTimeout(() => { if (buangPending === em) buangPending = ''; }, 5000);
+  return false;
+}
 
 /* ===================== Borang tambah / edit ===================== */
 let editingId = null, formPhoto = '', formSource = null, formSourceUrl = '';
@@ -1369,7 +1466,7 @@ try {
     import(`https://www.gstatic.com/firebasejs/${V}/firebase-database.js`),
     import(`https://www.gstatic.com/firebasejs/${V}/firebase-auth.js`),
   ]);
-  ({ ref, onValue, push, update, get } = dbm);
+  ({ ref, onValue, push, update, get, set } = dbm);
   const app = initializeApp(firebaseConfig);
   db = dbm.getDatabase(app);
   authApi = am; auth = am.getAuth(app);
@@ -1389,7 +1486,8 @@ try {
   am.onAuthStateChanged(auth, async u => {
     user = u; isUser = false; isAdmin = false;
     if (offPriv) { offPriv(); offPriv = null; }
-    privData = {};
+    if (offAkses) { offAkses(); offAkses = null; }
+    privData = {}; aksesData = {}; myReq = null;
     if (u && u.email) {
       const k = emailKey(u.email);
       const own = async path => { try { return (await get(ref(db, path + k))).val() === true; } catch { return false; } };
@@ -1399,7 +1497,12 @@ try {
         offPriv = onValue(ref(db, 'guru_sulit'), s => { privData = s.val() || {}; rebuild(); },
           err => toast(errMsg(err), 'err'));
       }
-      if (loginPending || !isUser) toast(isAdmin ? 'Log masuk sebagai admin.' : isUser ? 'Log masuk berjaya.' : 'E-mel ini tiada dalam senarai guru SK Seri Jaya.', isUser ? 'ok' : 'err');
+      if (isAdmin) offAkses = onValue(ref(db, 'akses'), s => { aksesData = s.val() || {}; renderAkses(); }, () => {});
+      if (!isUser) {
+        try { myReq = (await get(ref(db, 'akses/permohonan/' + k))).val(); } catch { myReq = null; }
+        showTab('admin');
+      }
+      if (loginPending || !isUser) toast(isAdmin ? 'Log masuk sebagai admin.' : isUser ? 'Log masuk berjaya.' : 'E-mel ini belum ada dalam senarai akses. Sila mohon akses.', isUser ? 'ok' : 'err');
     }
     loginPending = false;
     syncAdminUI(); rebuild();
