@@ -163,6 +163,11 @@ main{flex:1;padding-bottom:40px}
 .pw-toggle{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--maroon);font:inherit;font-size:13px;font-weight:700;cursor:pointer;padding:6px 10px}
 .gate .msg{min-height:20px;color:#b3261e;font-size:13.5px;margin:0 0 10px}
 .gate .btn{width:100%}
+.gate .btn + .btn{margin-top:8px}
+.auth-btn{margin-left:6px;border:1px solid var(--line);background:#fff;color:var(--maroon);font:inherit;font-size:12px;font-weight:700;border-radius:999px;padding:5px 12px;cursor:pointer;white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.auth-btn:hover{border-color:var(--maroon)}
+.auth-btn.in{background:#f3dcdc;border-color:#e6c4c4}
+.p-note{margin:14px 0 0;font-size:13px;color:var(--muted)}
 .shake{animation:shake .35s}
 @keyframes shake{25%{transform:translateX(-7px)}75%{transform:translateX(7px)}}
 
@@ -392,7 +397,7 @@ footer{border-top:1px solid var(--line);background:#fff;color:var(--muted);font-
         <svg class="i" id="adminIcon"><use href="#i-lock"/></svg>ADMIN
       </button>
     </div>
-    <div class="conn" id="conn"><i class="dot"></i><span id="connText">Menyambung…</span></div>
+    <div class="conn" id="conn"><i class="dot"></i><span id="connText">Menyambung…</span><button type="button" class="auth-btn" id="authBtn">Log masuk</button></div>
   </nav>
 </div>
 
@@ -428,17 +433,14 @@ footer{border-top:1px solid var(--line);background:#fff;color:var(--muted);font-
 
   <!-- TAB ADMIN -->
   <section id="tabAdmin" role="tabpanel" aria-labelledby="tabBtnAdmin" hidden>
-    <form class="gate" id="gate" autocomplete="off">
+    <div class="gate" id="gate">
       <div class="lock"><svg class="i"><use href="#i-lock"/></svg></div>
       <h2>Akses Admin</h2>
-      <p>Masukkan kata laluan untuk mengurus maklumat guru.</p>
-      <div class="pw-row">
-        <input id="pw" type="password" placeholder="Kata laluan" aria-label="Kata laluan admin" autocomplete="off">
-        <button type="button" class="pw-toggle" id="pwToggle">Tunjuk</button>
-      </div>
+      <p id="gateText">Log masuk dengan akaun Google admin untuk mengurus maklumat guru.</p>
       <div class="msg" id="pwMsg" role="alert"></div>
-      <button class="btn primary" type="submit">Masuk</button>
-    </form>
+      <button class="btn primary" type="button" id="gateLogin">Log masuk dengan Google</button>
+      <button class="btn" type="button" id="gateLogout" hidden>Log keluar</button>
+    </div>
 
     <div id="adminPanel" hidden>
       <div class="toolbar">
@@ -465,7 +467,7 @@ footer{border-top:1px solid var(--line);background:#fff;color:var(--muted);font-
           </div>
         </div>
         <button class="btn primary" id="btnAdd" type="button"><svg class="i"><use href="#i-plus"/></svg>Tambah Guru</button>
-        <button class="btn" id="btnLock" type="button"><svg class="i"><use href="#i-lock"/></svg>Kunci</button>
+        <button class="btn" id="btnLock" type="button"><svg class="i"><use href="#i-lock"/></svg>Log keluar</button>
       </div>
       <div id="adminList"></div>
     </div>
@@ -571,7 +573,6 @@ footer{border-top:1px solid var(--line);background:#fff;color:var(--muted);font-
 /* ===================== Utiliti ===================== */
 const $  = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const ADMIN_PASSWORD = 'sksj';
 const KATEGORI = ['Pentadbir', 'Guru', 'Kakitangan'];
 const JANTINA = ['Lelaki', 'Perempuan'];
 const HARI  = ['Ahad','Isnin','Selasa','Rabu','Khamis','Jumaat','Sabtu'];
@@ -650,8 +651,12 @@ document.addEventListener('keydown', e => {
 
 /* ===================== Data & paparan ===================== */
 let people = [], loaded = false, loadError = null;
+let pubData = {}, privData = {};   // guru (awam) dan guru_sulit (No. KP, telefon, e-mel; hanya untuk guru yang log masuk)
 let filter = 'Semua', q = '', qa = '';
-let db, ref, onValue, push, set, remove;   // diisi selepas Firebase dimuatkan
+let db, ref, onValue, push, update, get;   // diisi selepas Firebase dimuatkan
+let auth = null, authApi = null, user = null, isUser = false, isAdmin = false, offPriv = null;
+let loginPending = false;   // toast hanya selepas pengguna sendiri klik log masuk, bukan setiap kali halaman dibuka
+const emailKey = e => String(e || '').trim().toLowerCase().replaceAll('.', ',');
 let saving = false;
 const collapsed = new Set();   // kunci kumpulan yang dilipat
 
@@ -782,7 +787,8 @@ function fillProfile(p) {
     ['No. Telefon', tel && `<a href="tel:${esc(tel.replace(/[^\d+]/g, ''))}">${esc(tel)}</a>`],
     ['E-mel', em && `<a href="mailto:${esc(em)}">${esc(em)}</a>`],
   ].filter(r => r[1]);
-  $('#pRows').innerHTML = rows.map(([l, v]) => `<div class="row"><dt>${l}</dt><dd>${v}</dd></div>`).join('');
+  $('#pRows').innerHTML = rows.map(([l, v]) => `<div class="row"><dt>${l}</dt><dd>${v}</dd></div>`).join('') +
+    (isUser ? '' : '<p class="p-note">No. KP, telefon dan e-mel hanya dipaparkan kepada guru SK Seri Jaya yang log masuk.</p>');
 }
 function openProfile(id) {
   const p = byId(id); if (!p) return;
@@ -803,49 +809,60 @@ $('#listInfo').addEventListener('click', e => {
   const c = e.target.closest('.card'); if (c) openProfile(c.dataset.id);
 });
 
-/* ===================== Tab & log masuk admin ===================== */
-let unlocked = false;
-try { unlocked = sessionStorage.getItem('sksj_admin') === '1'; } catch {}
+/* ===================== Tab & log masuk (Firebase Authentication, akaun Google) =====================
+   Kawalan sebenar dibuat oleh Rules Realtime Database: hanya e-mel dalam akses/pengguna boleh membaca
+   guru_sulit, dan hanya e-mel dalam akses/admin boleh menulis. Paparan di sini sekadar mengikut status itu. */
+let unlocked = false;   // panel admin dibuka (hanya jika isAdmin)
 
 function showTab(name) {
   document.querySelectorAll('.tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
   $('#tabInfo').hidden = name !== 'info';
   $('#tabAdmin').hidden = name !== 'admin';
-  if (name === 'admin' && !unlocked) $('#pw').focus({ preventScroll: true });
 }
 function syncAdminUI() {
+  unlocked = isAdmin;
   $('#gate').hidden = unlocked;
   $('#adminPanel').hidden = !unlocked;
   $('#adminIcon').innerHTML = `<use href="#i-${unlocked ? 'unlock' : 'lock'}"/>`;
+  const btn = $('#authBtn');
+  btn.textContent = user ? (user.email || 'Log keluar') : 'Log masuk';
+  btn.title = user ? 'Klik untuk log keluar' : 'Log masuk dengan akaun Google guru';
+  btn.classList.toggle('in', !!user);
+  $('#gateLogin').hidden = !!user;
+  $('#gateLogout').hidden = !user;
+  $('#gateText').textContent = !user
+    ? 'Log masuk dengan akaun Google admin untuk mengurus maklumat guru.'
+    : `Akaun ${user.email} tiada akses admin.`;
+  $('#pwMsg').textContent = user && !isUser ? 'E-mel ini tiada dalam senarai guru SK Seri Jaya. Hubungi admin.' : '';
   renderAdmin();
 }
 document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
 
-$('#pwToggle').addEventListener('click', () => {
-  const i = $('#pw'), show = i.type === 'password';
-  i.type = show ? 'text' : 'password';
-  $('#pwToggle').textContent = show ? 'Sorok' : 'Tunjuk';
-  i.focus();
-});
-$('#gate').addEventListener('submit', e => {
-  e.preventDefault();
-  const i = $('#pw');
-  if (i.value === ADMIN_PASSWORD) {
-    unlocked = true;
-    try { sessionStorage.setItem('sksj_admin', '1'); } catch {}
-    i.value = ''; $('#pwMsg').textContent = '';
-    syncAdminUI(); toast('Log masuk admin berjaya.', 'ok');
-  } else {
-    $('#pwMsg').textContent = 'Kata laluan salah. Sila cuba lagi.';
-    const g = $('#gate'); g.classList.remove('shake'); void g.offsetWidth; g.classList.add('shake');
-    i.value = ''; i.focus();
+const inAppBrowser = () => /FBAN|FBAV|FB_IAB|Instagram|Line\/|MicroMessenger|Telegram|WhatsApp|; wv\)/i.test(navigator.userAgent);
+async function login() {
+  if (!auth) return toast('Sistem log masuk belum sedia. Cuba sebentar lagi.', 'err');
+  if (inAppBrowser()) return toast('Google tidak membenarkan log masuk dalam aplikasi ini. Buka pautan dalam Chrome atau Safari.', 'err');
+  const provider = new authApi.GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  loginPending = true;
+  try { await authApi.signInWithPopup(auth, provider); }
+  catch (err) {
+    const c = err?.code || '';
+    if (c === 'auth/popup-blocked' || c === 'auth/operation-not-supported-in-this-environment') {
+      try { await authApi.signInWithRedirect(auth, provider); } catch (e2) { toast('Log masuk gagal: ' + (e2?.message || e2), 'err'); }
+    } else if (c !== 'auth/popup-closed-by-user' && c !== 'auth/cancelled-popup-request') {
+      toast('Log masuk gagal: ' + (err?.message || err), 'err');
+    }
   }
-});
-$('#btnLock').addEventListener('click', () => {
-  unlocked = false;
-  try { sessionStorage.removeItem('sksj_admin'); } catch {}
-  syncAdminUI(); showTab('info'); toast('Admin dikunci.');
-});
+}
+async function logout() {
+  if (auth) await authApi.signOut(auth);
+  toast('Anda telah log keluar.');
+}
+$('#authBtn').addEventListener('click', () => user ? logout() : login());
+$('#gateLogin').addEventListener('click', login);
+$('#gateLogout').addEventListener('click', logout);
+$('#btnLock').addEventListener('click', () => { logout(); showTab('info'); });
 
 /* ===================== Borang tambah / edit ===================== */
 let editingId = null, formPhoto = '', formSource = null, formSourceUrl = '';
@@ -1009,28 +1026,38 @@ $('#adminList').addEventListener('click', e => {
   else { delId = p.id; $('#delName').textContent = p.nama; openModal($('#delOv')); }
 });
 
+const validEmail = e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e);
 $('#form').addEventListener('submit', async e => {
   e.preventDefault();
   if (!db) return toast('Pangkalan data belum bersambung.', 'err');
+  if (!isAdmin) return toast('Hanya admin yang log masuk boleh menyimpan.', 'err');
   const n = F('fSusunan').value.trim();
-  const data = {
+  const data = {   // maklumat awam -> guru/
     nama: F('fNama').value.trim(),
     kategori: F('fKat').value,
     jantina: F('fJantina').value,
     gred: F('fGred').value.trim().toUpperCase(),
     jawatan: F('fJawatan').value.trim(),
-    noKp: normalizeIC(F('fNoKP').value),
     susunan: n === '' ? null : Number(n),
-    telefon: F('fTel').value.trim(),
-    emel: F('fEmel').value.trim(),
     gambar: formPhoto,
     dikemaskini: Date.now(),
   };
+  const sulit = {   // maklumat peribadi -> guru_sulit/
+    noKp: normalizeIC(F('fNoKP').value),
+    telefon: F('fTel').value.trim(),
+    emel: F('fEmel').value.trim(),
+  };
   if (!data.nama || !data.jawatan || !data.jantina) return toast('Nama, jantina dan jawatan wajib diisi.', 'err');
+  if (sulit.emel && !validEmail(sulit.emel)) return toast('Format e-mel tidak sah.', 'err');
   const btn = $('#btnSave'); saving = true; btn.disabled = true; btn.textContent = 'Menyimpan…';
   try {
-    const target = editingId ? ref(db, 'guru/' + editingId) : push(ref(db, 'guru'));
-    await withTimeout(set(target, data));
+    const id = editingId || push(ref(db, 'guru')).key;
+    const lama = editingId ? (privData[editingId]?.emel || '') : '';
+    const paths = { ['guru/' + id]: data, ['guru_sulit/' + id]: sulit };
+    // Senarai akses log masuk mengikut e-mel guru: e-mel baharu dibenarkan, e-mel lama yang ditukar dibuang.
+    if (lama && emailKey(lama) !== emailKey(sulit.emel)) paths['akses/pengguna/' + emailKey(lama)] = null;
+    if (sulit.emel) paths['akses/pengguna/' + emailKey(sulit.emel)] = true;
+    await withTimeout(update(ref(db), paths));
     toast(editingId ? 'Maklumat berjaya dikemaskini.' : 'Guru baharu berjaya ditambah.', 'ok');
     saving = false; closeModal($('#formOv'));
   } catch (err) { toast(errMsg(err), 'err'); }
@@ -1041,9 +1068,13 @@ $('#form').addEventListener('submit', async e => {
 let delId = null;
 $('#delOk').addEventListener('click', async () => {
   if (!delId || !db) return;
+  if (!isAdmin) return toast('Hanya admin yang log masuk boleh memadam.', 'err');
   const btn = $('#delOk'); btn.disabled = true; btn.textContent = 'Memadam…';
   try {
-    await withTimeout(remove(ref(db, 'guru/' + delId)));
+    const paths = { ['guru/' + delId]: null, ['guru_sulit/' + delId]: null };
+    const em = privData[delId]?.emel;
+    if (em) paths['akses/pengguna/' + emailKey(em)] = null;
+    await withTimeout(update(ref(db), paths));
     toast('Rekod telah dipadam.', 'ok');
     closeModal($('#delOv')); delId = null;
   } catch (err) { toast(errMsg(err), 'err'); }
@@ -1205,7 +1236,15 @@ const PDF_SCOPES = {
   kakitangan: { title: 'SENARAI AKP', file: 'Senarai_AKP', test: p => p.kategori === 'Kakitangan' },
   semua: { title: 'SENARAI GURU DAN AKP', file: 'Senarai_Guru_dan_AKP', test: () => true },
 };
+/* PDF & CSV mengandungi No. KP dan telefon: hanya untuk guru yang log masuk. */
+function needLogin() {
+  if (isUser) return false;
+  toast(user ? 'E-mel ini tiada dalam senarai guru SK Seri Jaya.' : 'Sila log masuk dengan akaun Google guru untuk memuat turun senarai.', 'err');
+  if (!user) login();
+  return true;
+}
 async function runPdf(scope, btn) {
+  if (needLogin()) return;
   const info = PDF_SCOPES[scope];
   const list = people.filter(info.test);
   if (!list.length) return toast('Tiada data untuk dijadikan PDF.', 'err');
@@ -1247,6 +1286,7 @@ function buildCsv(list, title) {
   return '\uFEFF' + rows.map(row => row.map(cell).join(',')).join('\r\n');
 }
 function runCsv(scope) {
+  if (needLogin()) return;
   const info = PDF_SCOPES[scope];
   const list = people.filter(info.test);
   if (!list.length) return toast('Tiada data untuk dijadikan CSV.', 'err');
@@ -1305,14 +1345,35 @@ const firebaseConfig = {
   appId: "1:917124100005:web:53a5839f172b7300a2024c"
 };
 
+/* Gabungkan data awam (guru) dengan data sulit (guru_sulit) jika pengguna dibenarkan membacanya. */
+function rebuild() {
+  people = Object.entries(pubData)
+    .filter(([, p]) => p && typeof p === 'object' && p.nama)
+    .map(([id, p]) => {
+      const s = (isUser && privData[id]) || {};
+      return { ...p, id, nama: String(p.nama), jawatan: String(p.jawatan || ''), kategori: KATEGORI.includes(p.kategori) ? p.kategori : 'Guru', jantina: JANTINA.includes(p.jantina) ? p.jantina : '', gred: String(p.gred || ''),
+        noKp: String(s.noKp || ''), telefon: String(s.telefon || ''), emel: String(s.emel || '') };
+    })
+    .sort(cmp);
+  renderAll();
+  if (profileId && !$('#profileOv').hidden) {
+    const p = byId(profileId);
+    p ? fillProfile(p) : closeModal($('#profileOv'));
+  }
+}
+
 try {
   const V = '12.19.0';
-  const [{ initializeApp }, dbm] = await Promise.all([
+  const [{ initializeApp }, dbm, am] = await Promise.all([
     import(`https://www.gstatic.com/firebasejs/${V}/firebase-app.js`),
     import(`https://www.gstatic.com/firebasejs/${V}/firebase-database.js`),
+    import(`https://www.gstatic.com/firebasejs/${V}/firebase-auth.js`),
   ]);
-  ({ ref, onValue, push, set, remove } = dbm);
-  db = dbm.getDatabase(initializeApp(firebaseConfig));
+  ({ ref, onValue, push, update, get } = dbm);
+  const app = initializeApp(firebaseConfig);
+  db = dbm.getDatabase(app);
+  authApi = am; auth = am.getAuth(app);
+  am.getRedirectResult(auth).then(r => { if (r) loginPending = true; }).catch(err => toast('Log masuk gagal: ' + (err?.message || err), 'err'));
 
   onValue(ref(db, '.info/connected'), s => {
     const on = s.val() === true;
@@ -1321,17 +1382,28 @@ try {
   });
 
   onValue(ref(db, 'guru'), snap => {
-    const v = snap.val() || {};
-    people = Object.entries(v)
-      .filter(([, p]) => p && typeof p === 'object' && p.nama)
-      .map(([id, p]) => ({ ...p, id, nama: String(p.nama), jawatan: String(p.jawatan || ''), kategori: KATEGORI.includes(p.kategori) ? p.kategori : 'Guru', jantina: JANTINA.includes(p.jantina) ? p.jantina : '', gred: String(p.gred || ''), noKp: String(p.noKp || '') }))
-      .sort(cmp);
-    loaded = true; loadError = null; renderAll();
-    if (profileId && !$('#profileOv').hidden) {
-      const p = byId(profileId);
-      p ? fillProfile(p) : closeModal($('#profileOv'));
-    }
+    pubData = snap.val() || {};
+    loaded = true; loadError = null; rebuild();
   }, err => { loaded = true; loadError = err; renderAll(); });
+
+  am.onAuthStateChanged(auth, async u => {
+    user = u; isUser = false; isAdmin = false;
+    if (offPriv) { offPriv(); offPriv = null; }
+    privData = {};
+    if (u && u.email) {
+      const k = emailKey(u.email);
+      const own = async path => { try { return (await get(ref(db, path + k))).val() === true; } catch { return false; } };
+      [isAdmin, isUser] = await Promise.all([own('akses/admin/'), own('akses/pengguna/')]);
+      isUser = isUser || isAdmin;
+      if (isUser) {
+        offPriv = onValue(ref(db, 'guru_sulit'), s => { privData = s.val() || {}; rebuild(); },
+          err => toast(errMsg(err), 'err'));
+      }
+      if (loginPending || !isUser) toast(isAdmin ? 'Log masuk sebagai admin.' : isUser ? 'Log masuk berjaya.' : 'E-mel ini tiada dalam senarai guru SK Seri Jaya.', isUser ? 'ok' : 'err');
+    }
+    loginPending = false;
+    syncAdminUI(); rebuild();
+  });
 } catch (err) {
   loaded = true; loadError = new Error('Tidak dapat menyambung ke Firebase. Semak talian internet.'); renderAll();
 }
