@@ -168,6 +168,12 @@ main{flex:1;padding-bottom:40px}
 .auth-btn:hover{border-color:var(--maroon)}
 .auth-btn.in{background:#f3dcdc;border-color:#e6c4c4}
 .p-note{margin:14px 0 0;font-size:13px;color:var(--muted)}
+.info-pop{max-width:480px}
+.info-pop .ico{background:#f3dcdc;color:var(--maroon)}
+.info-pop h2{margin:0 0 10px}
+.info-pop p{margin:0 0 12px;line-height:1.55;color:var(--ink,#2b1d1d)}
+.info-pop p.small{font-size:13px;color:var(--muted)}
+.info-pop .form-actions{justify-content:center;flex-wrap:wrap}
 #reqBox{margin-bottom:10px;text-align:left}
 #reqBox input{width:100%;padding:11px 14px;border:1px solid #d6cbbd;border-radius:10px;font:inherit;background:#fff;margin-bottom:8px}
 .req-status{margin:0 0 12px;font-size:13.5px;color:var(--maroon);text-align:center}
@@ -591,6 +597,21 @@ footer{border-top:1px solid var(--line);background:#fff;color:var(--muted);font-
   </div>
 </div>
 
+<!-- Modal: Makluman log masuk DELIMa -->
+<div class="overlay" id="infoOv" hidden>
+  <div class="modal confirm info-pop" role="dialog" aria-modal="true" aria-labelledby="infoTitle">
+    <button class="x" type="button" data-close aria-label="Tutup"><svg class="i"><use href="#i-x"/></svg></button>
+    <div class="ico"><svg class="i"><use href="#i-lock"/></svg></div>
+    <h2 id="infoTitle">Makluman Perlindungan Data</h2>
+    <p>Maklumat sensitif warga SK Seri Jaya seperti <b>No. Kad Pengenalan, nombor telefon dan e-mel</b>, serta muat turun <b>PDF / CSV</b>, hanya dibuka kepada guru dan staf yang <b>log masuk menggunakan e-mel DELIMa KPM</b> (<i>@moe-dl.edu.my</i>).</p>
+    <p class="small">Langkah ini mematuhi Akta Perlindungan Data Peribadi 2010 (PDPA). Guru baharu yang belum mempunyai akses boleh log masuk dan menekan <b>Mohon akses</b> untuk kelulusan admin.</p>
+    <div class="form-actions">
+      <button type="button" class="btn" data-close>Lihat maklumat umum</button>
+      <button type="button" class="btn primary" id="infoLogin">Log masuk dengan DELIMa</button>
+    </div>
+  </div>
+</div>
+
 <div id="toasts" aria-live="polite"></div>
 
 <script type="module">
@@ -893,6 +914,15 @@ async function logout() {
   toast('Anda telah log keluar.');
 }
 $('#authBtn').addEventListener('click', () => user ? logout() : login());
+$('#infoLogin').addEventListener('click', () => { closeModal($('#infoOv')); login(); });
+/* Makluman dipaparkan sekali bagi setiap sesi pelayar, hanya kepada pelawat yang belum log masuk. */
+let infoShown = false;
+function maybeShowInfo() {
+  if (infoShown || user) return;
+  infoShown = true;
+  try { if (sessionStorage.getItem('sksj_info') === '1') return; sessionStorage.setItem('sksj_info', '1'); } catch {}
+  if (!visibleOverlay()) openModal($('#infoOv'));
+}
 $('#gateLogin').addEventListener('click', login);
 $('#gateLogout').addEventListener('click', logout);
 $('#btnLock').addEventListener('click', () => { logout(); showTab('info'); });
@@ -1336,8 +1366,8 @@ const PDF_SCOPES = {
 /* PDF & CSV mengandungi No. KP dan telefon: hanya untuk guru yang log masuk. */
 function needLogin() {
   if (isUser) return false;
-  toast(user ? 'E-mel ini tiada dalam senarai guru SK Seri Jaya.' : 'Sila log masuk dengan akaun Google guru untuk memuat turun senarai.', 'err');
-  if (!user) login();
+  if (user) toast('E-mel ini belum ada dalam senarai akses. Sila mohon akses di tab Admin.', 'err');
+  else openModal($('#infoOv'));
   return true;
 }
 async function runPdf(scope, btn) {
@@ -1506,6 +1536,7 @@ try {
     }
     loginPending = false;
     syncAdminUI(); rebuild();
+    maybeShowInfo();
   });
 } catch (err) {
   loaded = true; loadError = new Error('Tidak dapat menyambung ke Firebase. Semak talian internet.'); renderAll();
